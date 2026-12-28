@@ -55,7 +55,7 @@ class Snapshots(unittest.TestCase):
             'roads': 'id lat lon b start end street from to walk bike reason',
             'alerts': 'id lat lon b start end url title type',
         }
-        self.assertEqual(set(self.current), {'latest', 'asOf', 'updated', 'boroughs', *fields})
+        self.assertEqual(set(self.current), {'latest', 'asOf', 'updated', 'boroughs', 'events', 'collections', *fields})
         self.assertEqual(set(self.current['updated']), {'permits', 'roads', 'impacts', 'alerts'})
         for key, stamp in self.current['updated'].items():
             age = (self.day - date.fromisoformat(data.local_day(stamp))).days

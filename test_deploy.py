@@ -84,6 +84,34 @@ class ReleaseChecks(unittest.TestCase):
         with patch.object(deploy, "FILES", deploy.FILES[::-1]), self.assertRaises(SystemExit):
             deploy.pack()
 
+    def test_neighbourhood_sources(self):
+        now = json.loads((deploy.ROOT / 'now.json').read_bytes())
+        day = date.fromisoformat(now['asOf'])
+        v1 = {k: v for k, v in now.items() if k not in ('collections', 'events')}
+        deploy.check_dates(now, day, v1)
+        for feed in ('collections', 'events'):
+            for stamp in ('1991-01-01T00:00:00Z', '2099-01-01T00:00:00Z'):
+                with self.assertRaises(SystemExit):
+                    deploy.check_dates({**now, feed: {**now[feed], 'updated': stamp}}, day)
+            with self.assertRaises(SystemExit):
+                deploy.check_dates(now, day, {**now, feed: {'updated': '2099-01-01T00:00:00Z'}})
+        with self.assertRaises(ValueError):
+            deploy.validate_week({**now, 'events': {**now['events'], 'through': now['asOf']}})
+        with self.assertRaises(ValueError):
+            deploy.validate_week({**now, 'collections': {**now['collections'], 'zones': []}})
+
+    def test_verify_live_retries_only_stale_paths(self):
+        release = {'one': b'a', 'two': b'b'}
+        with patch.object(deploy, 'get', side_effect=[b'a', b'old', b'b', b'b', b'a', b'a']) as get, \
+             patch.object(deploy.time, 'sleep') as sleep:
+            deploy.verify_live(release, 'test')
+            self.assertEqual([c.args[0] for c in get.call_args_list][-2:],
+                             [deploy.BASE + 'one?release=test-1', deploy.BASE + 'one'])
+            sleep.assert_called_once()
+        with patch.object(deploy.time, 'monotonic', side_effect=[0, 0, 331]), \
+             patch.object(deploy, 'get', return_value=b'bad'), self.assertRaises(SystemExit):
+            deploy.verify_live(release, 'test')
+
     def test_invalid_pages(self):
         for name in ['index.html', 'fr/index.html']:
             html = (deploy.ROOT / name).read_text(encoding='utf-8')

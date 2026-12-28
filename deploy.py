@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 from datetime import date, datetime, timezone
+from runpy import run_path
 from zoneinfo import ZoneInfo
 from io import BytesIO
 import re
@@ -100,6 +101,14 @@ def validate_data(data):
         if (row['url'] != 'https://montreal.ca/avis-et-alertes' and
                 not row['url'].startswith('https://montreal.ca/alertes/')):
             sys.exit('Unexpected city link')
+    validate_week(now)
+
+
+def validate_week(now):
+    today = date.fromisoformat(now['asOf'])
+    for feed, module in [('collections', 'collection.py'), ('events', 'events.py')]:
+        validate = run_path(str(HERE / 'tools' / module))['validate']
+        validate(now[feed], today)
 
 
 def check_dates(now, today, prior=None):
@@ -108,13 +117,14 @@ def check_dates(now, today, prior=None):
         sys.exit('Stale build. Refresh data before deploying.')
     if not 0 <= (day - date.fromisoformat(now['latest'])).days <= 30:
         sys.exit('Stale permit history')
-    for tag in ('permits', 'roads', 'impacts', 'alerts'):
-        timestamp = now['updated'][tag]
+    for tag, max_days in dict(permits=21, roads=4, impacts=4, alerts=4, collections=45, events=4).items():
+        nested = tag in ('collections', 'events')
+        timestamp = now[tag]['updated'] if nested else now['updated'][tag]
         source_day = datetime.strptime(timestamp, '%Y-%m-%dT%H:%M:%SZ').replace(
             tzinfo=timezone.utc).astimezone(ZoneInfo('America/Toronto')).date()
-        if not 0 <= (day - source_day).days <= (21 if tag == 'permits' else 4):
+        if not 0 <= (day - source_day).days <= max_days:
             sys.exit('Stale ' + tag)
-        if prior and timestamp < prior['updated'][tag]:
+        if prior and timestamp < (prior.get(tag, {}).get('updated', '') if nested else prior['updated'][tag]):
             sys.exit('Source date went backwards')
     if prior and (now['latest'] < prior['latest'] or now['asOf'] < prior['asOf']):
         sys.exit('Snapshot date went backwards')
@@ -204,6 +214,28 @@ def pack():
     return release
 
 
+def verify_live(release, tag):
+    # Proxy entries can expire at different times. Retry only pending paths,
+    # sharing one deadline, and require identical origin and normal reads.
+    pending = {public_url(name): value for name, value in release.items()}
+    deadline = time.monotonic() + 330
+    attempt = 0
+    while pending:
+        for url, expected in list(pending.items()):
+            if time.monotonic() >= deadline:
+                sys.exit('Live verification failed for ' + ', '.join(pending))
+            try:
+                if get(url + '?release=' + tag + '-' + str(attempt)) == expected and get(url) == expected:
+                    print('Verified', url, hashlib.sha256(expected).hexdigest(), flush=True)
+                    del pending[url]
+            except (URLError, TimeoutError, ConnectionError):
+                pass
+        if pending:
+            attempt += 1
+            print('Waiting for matching HTTPS responses:', ', '.join(pending), flush=True)
+            time.sleep(min(30, 5 * attempt))
+
+
 def publish(release):
     env = os.environ
     if (env['GITHUB_REPOSITORY'] != REPO or env['GITHUB_REF'] != 'refs/heads/main'
@@ -229,18 +261,7 @@ def publish(release):
     if receipt.get('deployed') != sha:
         sys.exit('Missing deployment confirmation')
     print('InMotion accepted', sha, 'and updated', receipt['updated'], 'file(s)')
-    for name, expected in release.items():
-        url = public_url(name)
-        for attempt in range(5):
-            try:
-                if get(url + '?release=' + sha + '-' + env['GITHUB_RUN_ID'] + '-' + str(attempt)) == expected and get(url) == expected:
-                    print('Verified', url, hashlib.sha256(expected).hexdigest())
-                    break
-            except (URLError, TimeoutError):
-                pass
-            time.sleep(3 * (attempt + 1))
-        else:
-            sys.exit('Live verification failed for ' + url)
+    verify_live(release, sha + '-' + env['GITHUB_RUN_ID'] + '-' + env['GITHUB_RUN_ATTEMPT'])
     with open(env['GITHUB_STEP_SUMMARY'], 'a', encoding='utf-8') as out:
         print('Verified [' + TARGET + '](' + TARGET + ') against ' + sha + ' for all ' + str(len(release)) + ' files.', file=out)
 

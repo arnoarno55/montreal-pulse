@@ -1,6 +1,6 @@
 """Build the two Montréal Pulse data snapshots. Python 3.10+, no dependencies.
 
-Only metadata and four allowlisted public downloads are read. Original exports,
+Only metadata and allowlisted public downloads are read. Original exports,
 applicants, house numbers, descriptions and contractor details are not published.
 Source: Ville de Montréal, données ouvertes, CC BY 4.0. See DATASETS below.
 """
@@ -14,6 +14,7 @@ from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 import re
+from runpy import run_path
 from tempfile import TemporaryDirectory
 import time
 import unicodedata
@@ -96,7 +97,7 @@ def fetch(url, target, expected):
     check(url.startswith(ORIGIN + '/'), 'Unknown data host')
     for attempt in range(3):
         try:
-            req = Request(url, headers={'User-Agent': 'MontrealPulse/1.0 (arnaudjoakim.com)'})
+            req = Request(url, headers={'User-Agent': 'MontrealPulse/2.0 (arnaudjoakim.com)'})
             with build_opener(CityDownloads).open(req, timeout=90) as response, target.open('wb') as out:
                 while block := response.read(512 * 1024):
                     out.write(block)
@@ -329,6 +330,9 @@ def save(snapshots, output):
             if name == 'now.json':
                 for k, v in data['updated'].items():
                     check(v >= old['updated'][k], 'Source date regressed')
+                for feed in ('collections', 'events'):
+                    check(data[feed]['updated'] >= old.get(feed, {}).get('updated', ''),
+                          feed + ' source date regressed')
         payloads[name] = raw
     output.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output) as folder:
@@ -346,6 +350,11 @@ def main():
     with TemporaryDirectory() as folder:
         sources, modified = download(Path(folder), today)
         snapshots = build(sources, modified, today)
+        # Workers run with -I. Load only these two sibling modules by absolute path.
+        tools = Path(__file__).resolve().parent
+        current = snapshots['now.json']
+        current['collections'] = run_path(str(tools / 'collection.py'))['build'](Path(folder), today, fetch)
+        current['events'] = run_path(str(tools / 'events.py'))['build'](Path(folder), today, fetch, BOROUGHS)
         save(snapshots, args.output)
 
 
