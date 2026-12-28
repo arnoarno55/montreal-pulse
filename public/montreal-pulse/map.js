@@ -126,12 +126,12 @@ class Atlas {
   }
   this.hits=[];
   if(v.history){
-   for(const [p,n] of v.history){let [x,y]=this.xy(p);dot(x,y,Math.min(30,2+Math.sqrt(n)*Math.min(1.4,u*35)),D?'#ffc068af':'#1645b5a8',D?'#ffdeac':'#113eab',.8)}
+   for(const [p,n] of v.history){let [x,y]=this.xy(p);dot(x,y,Math.min(28,1.3+Math.sqrt(n)*Math.min(1.85,u*23)),D?'#ffc068af':'#1645b5a8',D?'#ffdeac':'#113eab',.8)}
   }
   if(v.radius){let [x,y]=this.xy(v.place);dot(x,y,v.radius*1000*u,'#1645b510',D?'#accffe':'#194cb7')}
   const used=[],seen=new Set();
   function label(name,x,y,size=12,color=D?'#f4f6fc':'#344767',angle=0){
-   if(x<8||x>w-8||y<12||y>h-12||seen.has(name))return;
+   if(x<8||x>w-8||y<(v.rows?68:12)||y>h-25||seen.has(name))return;
    g.font='bold '+size+'px "AJ DM Sans",sans-serif';g.textAlign='center';g.textBaseline='middle';
    const a=g.measureText(name).width/2;
    if(x<a-3||x>w-a+3||used.some(([i,j,k])=>Math.abs(i-x)<a+k+7&&Math.abs(y-j)<(angle?70:29)))return;
@@ -139,16 +139,16 @@ class Atlas {
    g.lineWidth=3;g.lineJoin='round';g.strokeStyle=D?'#243850':'#ffffffea';g.strokeText(name,0,0);g.fillStyle=color;g.fillText(name,0,0);g.restore();
   }
   const districts=[['MONTRÉAL',45.502,-73.568],['Le Plateau',45.524,-73.578],['Rosemont',45.554,-73.587],['Verdun',45.46,-73.568],['Mile End',45.526,-73.603],['Villeray',45.552,-73.625],['Hochelaga',45.544,-73.541],['Outremont',45.519,-73.613],['Ahuntsic',45.555,-73.667],['Saint-Henri',45.477,-73.586],['Saint-Laurent',45.506,-73.683],['Côte-des-Neiges',45.498,-73.63],['Anjou',45.606,-73.558],['LaSalle',45.434,-73.629],['Lachine',45.44,-73.69],['Saint-Léonard',45.584,-73.592],['Pointe-aux-Trembles',45.657,-73.5],['Griffintown',45.49,-73.565]];
-  if(!v.mystery){
-   if(u<.22)for(let [name,lat,lon] of districts)label(name,...this.xy(pt(lat,lon)),name==='MONTRÉAL'?17:13);
+  function placeLabels(){if(!v.mystery){
+   if(u<.22)for(let [name,lat,lon] of districts){let [x,y]=this.xy(pt(lat,lon)),size=name==='MONTRÉAL'?17:13;for(let dy of [0,-32,32])label(name,x,y+dy,size)}
    if(u>.07)for(let [name,r] of parks){
     if(name&&r.length>12)label(name,...this.xy([r[0],r[1]]),11,D?'#a2edd5':'#206650')
    }
    for(let [name,x,y,a] of labels)label(name,x,y,11,D?'#c2d5e6':'#48566a',a);
   }
-  const groups=new Map(),cell=u>.4?38:Math.min(122,Math.max(70,w/6));
+  }const groups=new Map(),cell=u>.4?38:Math.min(122,Math.max(70,w/6));
   for(let row of v.rows||[]){
-   const [x,y]=this.xy(row.p);if(x<8||x>w-8||y<8||y>h-8)continue;
+   const [x,y]=this.xy(row.p);if(x<14||x>w-14||y<14||y>h-14)continue;
    const key=Math.floor(x/cell)+','+Math.floor(y/cell);
    if(!groups.has(key))groups.set(key,[]);
    groups.get(key).push(row);
@@ -161,8 +161,9 @@ class Atlas {
    const color=['#1645b5','#bf4818','#7140ab'][rows[0].k];
    g.shadowBlur=5;g.shadowOffsetY=2;g.shadowColor='#122c5544';dot(x,y,r,color,'#fff',2.5);g.shadowBlur=g.shadowOffsetY=0;
    g.fillStyle='#fff';g.font='800 13px "AJ DM Sans",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(rows.length,x,y);
-   this.hits.push({x,y,r,rows});
+   this.hits.push({x,y,r,rows});used.push([x,y,r]);
   }
+  placeLabels.call(this);
   if(v.mark&&v.answer){g.beginPath();g.moveTo(...this.xy(v.mark));g.lineTo(...this.xy(v.answer));g.strokeStyle='#0b1833';g.setLineDash([5,4]);g.lineWidth=3;g.stroke();g.setLineDash([])}
   for(const [p,col] of [[v.place,'#0b1833'],[v.mark,'#db482a'],[v.answer,'#087358']])if(p){
    const [x,y]=this.xy(p);dot(x,y,17,col+'38');dot(x,y,9,col,'white',3);

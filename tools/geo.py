@@ -15,7 +15,8 @@ import json
 from pathlib import Path
 from statistics import median
 import unicodedata
-from urllib.request import Request, urlopen
+from urllib.parse import urlsplit
+from urllib.request import HTTPRedirectHandler, Request, build_opener
 
 OUTPUT = Path(__file__).resolve().parents[1] / 'public' / 'montreal-pulse'
 ADMIN = 'limites-administratives-agglomeration'
@@ -47,14 +48,39 @@ def key(value):
 IDS = {key(name): i for i, name in enumerate(BOROUGHS)}
 
 
+class PublicFiles(HTTPRedirectHandler):
+    """Only follow the City's redirects for the exact public resource."""
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        dest = urlsplit(newurl)
+        pieces = dest.path.split('/')
+        if not (dest.scheme == 'https' and dest.netloc == 'montreal-prod.storage.googleapis.com'
+                and len(pieces) == 4 and pieces[1] == 'resources'
+                and '/resource/' + pieces[2] + '/download/' in req.full_url):
+            raise ValueError('Unexpected map redirect')
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+def read_city(path, limit):
+    request = Request('https://donnees.montreal.ca/' + path,
+                      headers={'User-Agent': 'MontrealPulse/1.0 (arnaudjoakim.com)'})
+    with build_opener(PublicFiles).open(request, timeout=100) as response:
+        raw = response.read(limit + 1)
+    if len(raw) > limit:
+        raise ValueError('Unexpected map data size')
+    return raw
+
+
 def load(slug, offline):
     if offline:
         raw = (offline / (slug + '.geojson')).read_bytes()
     else:
-        request = Request('https://donnees.montreal.ca/dataset/' + SOURCES[slug],
-                          headers={'User-Agent': 'MontrealPulse/1.0 (arnaudjoakim.com)'})
-        with urlopen(request, timeout=100) as response:
-            raw = response.read(80_000_000)
+        catalog = json.loads(read_city('api/3/action/package_show?id=' + slug, 2_000_000))['result']
+        if catalog['name'] != slug or 'creativecommons.org/licenses/by/4.0' not in catalog['license_url']:
+            raise ValueError('Review map data source or licence')
+        resource = next(r for r in catalog['resources'] if r['id'] == SOURCES[slug].split('/')[2])
+        raw = read_city('dataset/' + SOURCES[slug], 80_000_000)
+        if resource['size'] and len(raw) != int(resource['size']):
+            raise ValueError('Incomplete map download')
     rows = json.loads(raw)['features']
     if len(rows) < {ADMIN: 30, LAND: 50, PARKS: 1400, ROADS: 42000}[slug]:
         raise ValueError('Incomplete or unexpected data: ' + slug)
@@ -207,9 +233,12 @@ def build(offline):
         p = feature['properties']
         if p['TYPO1'] in ("Parc d'arrondissement", 'Grand parc') and p['COMPETENCE'] != 'Privé':
             for ring in rings(feature, 9, holes=False):
-                parks.append([p['Nom'] or '', ring])
+                parks.append([' '.join((p['Nom'] or '').split()), ring])
     if len(parks) < 1000 or len(roads) < 100 or len(land) < 30 or not all(areas.values()):
         raise ValueError('Unexpected map coverage')
+    for label in chain(streets['names'], (park[0] for park in parks)):
+        if len(label) > 160 or not label.isprintable() or any(char in label for char in '<>@'):
+            raise ValueError('Unexpected map label')
     return {'streets.json': streets, 'city.json': dict(land=sorted(land), boroughs=boroughs,
                                                        parks=sorted(parks), roads=roads)}
 
