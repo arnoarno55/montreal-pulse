@@ -2,6 +2,12 @@
 
 Explore streets, permit activity and a daily location challenge in [English](https://arnaudjoakim.com/montreal-pulse/) or [French](https://arnaudjoakim.com/fr/montreal-pulse/). Type **4000 Saint-Denis**, choose the street, then select permits, roadwork or notices. Use the bookmark to compare new entries on a future visit. Address interpolation is approximate. Places, history and game results stay on the device.
 
+## Near you this week
+
+Open the calendar below the area selector. Search an address or choose a point for estimated collection days, the nearest street impact scheduled this week and free events within your radius. The overview and boroughs show activities without claiming a local pickup day. The summary remains available with every map layer turned off. A saved location compares new permit, roadwork and notice records for the same radius on the next visit.
+
+Browse three free events at a time. The calendar covers today and six more Toronto dates. Dated options normally appear before ongoing listings. From 6 pm, listings ending today move down the list. An empty area can show three clearly labelled alternatives. Distances are straight-line estimates. The browser matches records locally without sending a location to the City.
+
 ## Map layers
 
 Start in My Montréal with Roadwork selected. Use the check marks to combine Permits, Roadwork and Notices, or use All and None. None clears the results and leaves the street map, search location and radius available. The selection stays in this browser tab through reloads, mode changes and language switches. Clear saved data also resets the layer choice.
@@ -10,7 +16,10 @@ The result list alternates selected categories, keeping distance order for nearb
 
 ## Data
 
-[Ville de Montréal open data](https://donnees.montreal.ca/), adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the resource IDs in tools/data.py and tools/geo.py. The city does not endorse this project.
+[Ville de Montréal open data](https://donnees.montreal.ca/), adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Resource IDs are in tools/data.py, tools/collection.py, tools/events.py and tools/geo.py. The city does not endorse this project.
+
+- [Collection zones](https://donnees.montreal.ca/dataset/info-collectes). Monthly source, checked daily. Garbage, recycling, food scraps and organic waste use separate polygons. The build simplifies the boundaries and extracts regular weekdays when both language versions agree. Near a boundary (20 m), or where building, alternate week or holiday rules apply, confirm the address and set-out instructions in [Info-collections](https://montreal.ca/en/info-collections). A routine weekday cannot guarantee a particular date.
+- [Public events](https://donnees.montreal.ca/dataset/evenements-publics). Daily source. Includes free, located, in-person listings with French official titles and admission requirements. The feed provides date ranges and an extra day for midnight rollover. Verify session times, exceptions and availability with the organizer.
 
 - [Permits](https://donnees.montreal.ca/dataset/permis-construction). Weekly source. Includes authorizations. An issue date does not establish work or completion. The dashboard lists mapped records from the 90 days through the most recent issue date. Coordinates are rounded and civic numbers removed. Annual totals include unmapped records. Map circles aggregate approximate 700 m cells by borough. The latest year may be partial. Borough reporting begins between 1990 and 2016 in the initial release. Historical maps use today's geography.
 - [Street impacts](https://donnees.montreal.ca/dataset/info-travaux). Daily source, one record per affected segment where available. A project may affect several segments. Point locations and scheduled periods cannot establish current road conditions.
@@ -23,6 +32,8 @@ Use Python 3.11+ with an IANA time zone database and Node 20+. No package instal
 
 ```sh
 python3 -I tools/test_data.py
+python3 -I tools/test_collection.py
+python3 -I tools/test_events.py
 python3 -I test_deploy.py
 python3 -I deploy.py check
 ```
@@ -31,15 +42,21 @@ To refresh the baseline, run `python3 -I tools/data.py` and `python3 -I tools/ge
 
 Test both languages on phone and desktop. Verify invalid search recovery, save and reopen, clearing data, an empty filter, history playback and comparison, keyboard guessing, language switch during a round, score retention, inaccessible storage, opt-outs, failed downloads and blocked tracking in development. The two static HTML files contain the complete localized head, shared shell and initial text.
 
+Compare pickup days with the source for a known zone, an edge, a hole and a conditional schedule. Confirm event radius, registration, empty states, moving between pages with the keyboard and restoring the same selections after switching languages. Test a day rollover in Toronto with both an unavailable source and a newer snapshot. Source timestamps appear under Sources & privacy.
+
 ## Release and recovery
 
 Only the ten paths in files.json are deployable from main. Push publishes the reviewed baseline. Refresh Montréal Pulse runs daily at 11:37 UTC and dispatches Publish to InMotion on main. Check both runs. A dispatch rebuilds data and reuses the validated basemap within the same ISO week. Checks reject inconsistent, stale and regressing snapshots, oversize files and unexpected paths. The validation job passes the checked data to the publication job with a bundle digest. No commits or website secrets are required for data updates. Hosted data can be newer than the example snapshot in Git. GitHub can pause schedules on inactive public repositories, so check the displayed data date and workflow status during maintenance.
 
 A failed input check leaves production untouched. If verification fails after publishing, compare both canonical pages and each public file to the validated release before retrying. Check the latest main and deployment state on any 409. Do not override divergent work. For a regression, revert just the affected commits on a new branch, refresh the baseline if stale, run the checks and merge after review. Confirm both languages, assets, data dates, search and game. The first pre-release state has no app files. For first-release removal, pause both workflows and restore only those paths to their previous state using the private hosting snapshot and reconcile the homepage and sitemap. Keep backups outside the web root. Use the last green and HTTPS-verified release as the recovery point.
 
-The last verified release before the layer update was 8ceb5db. For a UI rollback, restore only the five affected HTML, CSS and JavaScript files from that revision on a review branch. Keep current, validated data and subsequent unrelated changes. Test every combination of the three controls in both languages. Confirm the list and map agree, the map does not reset on toggle, and visiting Time Machine and returning preserves the selection. After rollback to the earlier interface, verify its single-category behaviour instead.
+The last verified release before the weekly summary was 25518d4. For a UI-only rollback restore the two index files, app.js and pulse.css from 25518d4 on a review branch. Its UI ignores the extra data. For a complete rollback revert the V2 changes including the workflow, builder and tests together and regenerate fresh snapshots with the restored builder. Compare the restored assets with the archived release, run the matching offline tests and verify search, all eight layer combinations, language switching, history and the quiz. Confirm the restored refresh workflow still builds and publishes.
+
+Both new feeds travel in now.json. A bad download or date regression stops publication. A visible dashboard rolls the calendar over at midnight and checks for newer snapshots at half-hour intervals until the current date arrives. The app retries inconsistent snapshot groups once. Live verification checks ordinary and cache-bypassed responses for all ten files with a shared retry deadline.
 
 ## Measurement
+
+The summary records deliberate opens (week_open), successful page changes (event_browse) and clicks through to the calendar entries (event_open) and pickup lookup (collection_source). Official links use one action per click. No event titles, dates, distances, addresses or saved choices are included in these actions. Restoring and automatically updating the dashboard are excluded.
 
 Each explicit layer change sends one filter_change when eligible, including the All and None shortcuts. Actions that leave the selection unchanged, restored choices and map redraws add no filter event. Selection values stay on the device.
 

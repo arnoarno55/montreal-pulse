@@ -18,7 +18,9 @@ const paths={
  work:'M3 6h18v9H3zM6 15v5m12-5v5M3 12l5-6m0 9 7-9m-1 9 7-8',
  bell:'M4 17h16l-2-4V9A6 6 0 0 0 6 9v4z M10 20q2 3 4 0M12 2v1',
  arrow:'M9 6l6 6-6 6',pin:'M12 22S4 14 4 10a8 8 0 1 1 16 0q0 4-8 12 M9 10a3 3 0 1 1 6 0 3 3 0 1 1-6 0',
- close:'M5 5l14 14M19 5L5 19'
+ close:'M5 5l14 14M19 5L5 19',
+ bin:'M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7',
+ ticket:'M3 5h18v5a2 2 0 0 0 0 4v5H3v-5a2 2 0 0 0 0-4zM15 5v2m0 4v2m0 4v2'
 };
 const icon=(k,filled=false)=>`<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="${filled?'currentColor':'none'}" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${paths[k]}"/></svg>`;
 const cats=[t('Permits','Permis'),t('Roadwork','Travaux'),t('Notices','Avis')], glyph=['permit','work','bell'];
@@ -29,7 +31,8 @@ work:t('Construction work','Travaux de construction'),move:t('Moving','Déménag
 traffic:t('Traffic','Circulation'),waste:t('Waste collection','Collectes'),parks:t('Parks and recreation','Parcs et loisirs'),meeting:t('Public meeting','Réunion publique'),urgent:t('Urgent notice','Avis urgent'),parking:t('Parking','Stationnement'),snow:t('Snow removal','Déneigement'),sports:t('Sports','Sports')};
 let atlas,data,years,tab=0,place=null,radius=1,limit=15,yearIdx,area=-1,series=-1,compare=0,timer,selection,rows,onlyNew=false;
 let layers=[false,true,false];
-const layerKey=prefix+'layers';
+const layerKey=prefix+'layers',weekKey=prefix+'week';
+let weekOpen=false,eventPage=0;
 function restoreLayers(values){
  if(Array.isArray(values)&&values.length===cats.length&&values.every(v=>typeof v==='boolean'))layers=values;
 }
@@ -38,22 +41,36 @@ let state=null;
 try{
  state=JSON.parse(sessionStorage.getItem('pulseSwitch'));sessionStorage.removeItem('pulseSwitch');
  restoreLayers(JSON.parse(sessionStorage.getItem(layerKey)));
+ weekOpen=sessionStorage.getItem(weekKey)==='open';
  if(state&&(Date.now()-state.at>60000||state.fr===fr))state=null;
+ if(state?.baseline){
+  for(const k of Object.keys(baseline))delete baseline[k];
+  Object.assign(baseline,state.baseline);
+ }
  if(!state&&!fr&&location.hash!=='#en'&&(location.hash==='#fr'||(!location.hash&&localStorage.getItem('aj.language.v1')==='fr'&&!document.referrer)))location.replace('/fr/montreal-pulse/');
  localStorage.setItem('aj.language.v1',fr?'fr':'en');
 }catch{}
 $('language').onclick=e=>{
  const a=e.target.closest('a');if(!a)return;
  if(a.lang===t('en','fr')){e.preventDefault();return}
- try{sessionStorage.setItem('pulseSwitch',JSON.stringify({at:Date.now(),game:pulseQuiz.state(),fr,tab,place,radius,layers,limit,yearIdx,area,series,compare,onlyNew,q:$('query')?.value,center:atlas?.center,span:atlas?.span,sel:selection?.id}))}catch{}
+ try{sessionStorage.setItem('pulseSwitch',JSON.stringify({at:Date.now(),game:pulseQuiz.state(),fr,tab,place,radius,layers,limit,yearIdx,area,series,compare,onlyNew,q:$('query')?.value,center:atlas?.center,span:atlas?.span,sel:selection?.id,baseline,scroll:side.scrollTop,eventPage}))}catch{}
  eventCode('language_change');
 };
-async function loadData(key){
- const res=await fetch('/montreal-pulse/'+key+'.json',{cache:'no-cache'});
+async function loadData(key,version){
+ const res=await fetch('/montreal-pulse/'+key+'.json?v=2-'+version,{cache:'no-cache'});
  if(!res.ok)throw Error(key);
  const src=await res.json();if(typeof src!=='string')return src;
  const bytes=Uint8Array.from(atob(src),c=>c.charCodeAt(0));
  return new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).json();
+}
+async function snapshots(){
+ const time=Date.now(),week=Math.floor((time+3*86400000)/(7*86400000));
+ for(let i=0;i<2;i++){
+  const [d,h,city,streets]=await Promise.all(['now','history','city','streets'].map((k,j)=>
+   loadData(k,i?Date.now():j<2?Math.floor(time/900000):week)));
+  if(d.latest===h.latest&&d.events&&d.collections&&streets.segments.length&&d.boroughs.every((n,j)=>n===city.boroughs[j][0]))return [d,h,city,streets];
+ }
+ throw Error('inconsistent');
 }
 const side=$('side'),float=$('floating'),tip=$('tip');
 function clearTip(){if(atlas?.view.mark&&tab===0){atlas.view.mark=null;atlas.draw()}tip.hidden=true;selection=null;tip.innerHTML=''}
@@ -127,7 +144,7 @@ function searchBox(){
 document.addEventListener('click',e=>{if($('results')&&!float.contains(e.target))$('results').hidden=true});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!tip.hidden)clearTip()});
 function choose(s){
- place=s;onlyNew=false;limit=15;clearTip();searchBox();dashboard();frame();
+ place=s;onlyNew=false;limit=15;eventPage=0;clearTip();searchBox();dashboard();frame();
  side.scrollTop=0;say(place?.name||'Montréal');
 }
 const placeKey=s=>s?.borough?'b'+s.b:s?.p.join(',')||'all';
@@ -153,6 +170,118 @@ function detail(r,restoring=false){
  showTip(html);$('dismiss').focus({preventScroll:true});if(!restoring)eventCode('view_record');
  if(matchMedia('(max-width:850px)').matches)$('mapbox').scrollIntoView({block:'nearest'});
 }
+// Rings store the first point and successive offsets. Test only polygons
+// near the search point, keeping holes and uncertain street edges distinct.
+function zoneAt([x,y],[,,[west,south,east,north],rings]){
+ if(x<west-26||x>east+26||y<south-18||y>north+18)return 0;
+ let inside=false;
+ for(const ring of rings){
+  let a=ring[0],b=ring[1];
+  for(let i=2;i<=ring.length;i+=2){
+   const c=i===ring.length?ring[0]:a+ring[i],d=i===ring.length?ring[1]:b+ring[i+1];
+   const dx=(c-a)*.78,dy=(d-b)*1.112,px=(x-a)*.78,py=(y-b)*1.112;
+   const fraction=Math.max(0,Math.min(1,(px*dx+py*dy)/(dx*dx+dy*dy||1)));
+   if(Math.hypot(px-dx*fraction,py-dy*fraction)<=20)return -1;
+   if((b>y)!==(d>y)&&x<a+(y-b)*(c-a)/(d-b))inside=!inside;
+   a=c;b=d;
+  }
+ }
+ return inside?1:0;
+}
+const plusDays=(s,n)=>new Date(Date.parse(s)+n*86400000).toISOString().slice(0,10);
+const wasteNames=[t('Garbage','Ordures'),t('Recycling','Recyclage'),t('Food scraps','Résidus alimentaires'),t('Organics','Matières organiques')];
+function pickupDays(day){
+ const {zones,schedules}=data.collections,byKind=new Map(),weekday=new Date(day).getUTCDay();
+ for(const zone of zones){
+  const match=zoneAt(place.p,zone);
+  if(!match)continue;
+  const [kind,index]=zone,prev=byKind.get(kind);
+  byKind.set(kind,match<0||prev!==undefined&&prev!==index?-1:index);
+ }
+ return [...byKind].map(([kind,index])=>{
+  const rule=schedules[index],offset=rule?.[2]==null?null:(rule[2]+7-weekday)%7;
+  const label=rule?rule[fr?1:0]:t('Check address','Vérifier l’adresse');
+  return {kind,label,offset};
+ }).sort((a,b)=>(a.offset??8)-(b.offset??8)||a.kind-b.kind);
+}
+const eventEntry={
+ open:t('Drop-in','Entrée libre'),register:t('Registration required','Sur inscription'),ticket:t('Ticket required','Billet requis')
+};
+function weeklyEvents(day,end,near){
+ const events=data.events.items.filter(r=>r.start<=end&&r.end>=day)
+  .map(r=>({...r,distance:near?km(place.p,pt(r.lat,r.lon)):0}));
+ const local=events.filter(r=>!place||(near?r.distance<=radius:r.b===place.b));
+ const fallback=!local.length&&events.length>0;
+ const picks=fallback?events:local;
+ // Prefer dated listings over ongoing ranges. For an empty radius,
+ // choose the closest alternatives and label them separately.
+ const late=+new Date().toLocaleTimeString('en-CA',{hour:'2-digit',hourCycle:'h23',timeZone:'America/Toronto'})>=18;
+ const priority=r=>late&&r.end===day?2:r.start<day?1:0;
+ picks.sort((a,b)=>(fallback&&near?a.distance-b.distance:0)||
+  priority(a)-priority(b)||
+  (a.start<day?a.end.localeCompare(b.end):a.start.localeCompare(b.start))||
+  a.distance-b.distance||a.title.localeCompare(b.title,'fr'));
+ return {count:local.length,fallback,items:fallback?picks.slice(0,3):picks};
+}
+function eventCard(r,day,near){
+ const range=r.start===r.end?(r.start===day?t('Today','Aujourd’hui'):date(r.start)):
+  r.start<day?t('Until ','Jusqu’au ')+date(r.end):date(r.start)+' – '+date(r.end);
+ const where=near?(r.distance<1?num(Math.round(r.distance*100)*10)+' m':num(+r.distance.toFixed(1))+' km'):data.boroughs[r.b];
+ return `<a class="eventLink" href="${esc(r.url)}" target="_blank" rel="noopener noreferrer" hreflang="fr">
+  <span><b lang="fr">${esc(r.title)}</b><small>${range} · ${esc(where)} · ${eventEntry[r.registration]}</small></span>
+  <span aria-hidden="true">↗</span></a>`;
+}
+function eventList(events,day,near){
+ const n=events.count;
+ eventPage=Math.max(0,Math.min(eventPage,Math.ceil(n/3)-1));
+ const from=eventPage*3;
+ const info=events.fallback?(near?t('Outside your radius · closest options','Hors du rayon choisi · à proximité'):t('Elsewhere in Montréal','Ailleurs à Montréal')):
+  !n?t('No listings to show. Check the City calendar.','Aucune sortie à afficher. Consultez le calendrier de la Ville.'):
+  (n>3?(from+1)+'–'+Math.min(from+3,n)+t(' of ',' sur ')+num(n):n===1?t('1 event','1 sortie'):num(n)+t(' events',' sorties'))+
+  (near?t(' within ',' à moins de ')+(radius<1?num(radius*1000)+' m':num(radius)+' km'):'');
+ return `<div class="eventNav"><p role="status">${info}</p>
+  ${n>3?`<button id="prevEvents" class="soft" aria-label="${t('Previous events','Sorties précédentes')}" aria-disabled="${from===0}">${icon('arrow')}</button>
+  <button id="nextEvents" class="soft" aria-label="${t('Next events','Sorties suivantes')}" aria-disabled="${from+3>=n}">${icon('arrow')}</button>`:''}</div>
+  ${events.items.slice(from,from+3).map(r=>eventCard(r,day,near)).join('')}`;
+}
+function weekPanel(groups,near,delta,freshCount){
+ const day=nowDay(),end=plusDays(day,6),stale=day>plusDays(data.asOf,2);
+ const days=near&&!stale?pickupDays(day):[],first=days.find(r=>r.offset!=null);
+ const events=stale?{count:0,items:[]}:weeklyEvents(day,end,near);
+ const n=events.count;
+ const count=n===1?t('1 free event','1 sortie gratuite'):num(n)+t(' free events',' sorties gratuites');
+ const calendar=t('Free events','Sorties gratuites');
+ const schedule=t('Waste pickup','Collectes');
+ const headline=first?wasteNames[first.kind]+' · '+first.label:schedule;
+ const preview=stale?t('Check City updates','Voir les mises à jour de la Ville'):
+  [headline,n?count:calendar,freshCount?num(freshCount)+t(' new',' nouv.'):null].filter(Boolean).join(' · ');
+ const notice=groups[2].find(r=>r.type==='waste'&&r.end>=day);
+ const work=groups[1].filter(r=>r.start<=end&&r.end>=day);
+ work.sort((a,b)=>near?km(a.p,place.p)-km(b.p,place.p):a.start.localeCompare(b.start));
+ const road=work[0];
+ const pickupInfo=days.length?t('Usual schedule for this point. Check your building, set-out times and holidays.','Jours habituels à cet endroit. Vérifiez les règles de votre immeuble, les heures de dépôt et les jours fériés.'):
+  near?t('Check your exact address with the City.','Vérifiez votre adresse auprès de la Ville.'):
+  t('Search an address or select a point on the map to see pickup days.','Recherchez une adresse ou sélectionnez un point sur la carte pour voir les jours de collecte.');
+ const month=new Date(day+'T12:00:00Z').toLocaleDateString(loc,{month:'short',timeZone:'America/Toronto'}).replace('.','');
+ return `<div id="week">
+ <button id="weekToggle" aria-expanded="${weekOpen}" aria-controls="weekBody">
+  <span class="dayIcon" aria-hidden="true"><span>${month}</span>${+day.slice(-2)}</span>
+  <span>${place?t('Near you this week','Cette semaine près de vous'):t('Montréal this week','Cette semaine à Montréal')}<small>${esc(preview)}</small></span>${icon('arrow')}
+ </button>
+ <div id="weekBody" ${weekOpen?'':'hidden'}>
+  ${delta}
+  ${place&&road&&!stale?`<div class="localWork">${icon('work')}<span>${t('Roadwork','Travaux')} · <b>${titleOf(road)}</b><br>${date(road.start)} – ${date(road.end)}</span></div>`:''}
+  <section id="pickups"><h3>${icon('bin')}${schedule}</h3>
+  ${days.map(({kind,label})=>`<div class="pickup"><span>${wasteNames[kind]}</span><b>${esc(label)}</b></div>`).join('')}
+  <p>${pickupInfo}</p>
+  ${notice&&place&&!stale?`<a class="wasteNotice" target="_blank" rel="noopener noreferrer" href="${esc(notice.url)}">${t('Recent pickup notice (French)','Avis de collecte récent')} ↗</a>`:''}
+  <a id="collectionSource" target="_blank" rel="noopener noreferrer" href="https://montreal.ca/${t('en/info-collections','info-collectes')}">${t('Check my pickup schedule','Vérifier mon horaire de collecte')} ↗</a></section>
+  <section id="freeEvents"><h3>${icon('ticket')}${calendar}</h3>
+  <div id="eventList">${eventList(events,day,near)}</div>
+  ${events.items.length?`<p>${t('Check times and availability on the City’s French listings.','Vérifiez les horaires et les places disponibles sur le site de la Ville.')}</p>`:''}
+  <a target="_blank" rel="noopener noreferrer" hreflang="fr" href="https://montreal.ca/calendrier">${t('Full City calendar (French)','Calendrier de la Ville')} ↗</a></section>
+ </div></div>`;
+}
 function dashboard(){
  const key=placeKey(place)+':'+radius,near=place&&!place.borough,was=baseline[key];
  const groups=[data.permits,data.roads,data.alerts].map((arr,k)=>arr.filter(r=>{
@@ -168,11 +297,12 @@ function dashboard(){
  const display=groups.map(arr=>onlyNew?arr.filter(r=>fresh.has(r.id)):arr);
  if(near)for(const group of display.slice(0,2))group.sort((a,b)=>km(a.p,place.p)-km(b.p,place.p));
  const isSaved=place&&saved.some(s=>placeKey(s)===placeKey(place));
+ const delta=isSaved?`<button class="delta" id="delta" aria-pressed="${onlyNew}" ${!was||!fresh.size?'disabled':''}>${!was?t('Saved here. Come back to see changes.','Lieu enregistré. Revenez voir les nouveautés.'):onlyNew?t('See all activity','Toute l’activité'):num(fresh.size)+t(' new since your last visit',' nouveautés depuis votre visite')}</button>`:'';
  side.innerHTML=`<div class="topline"><div><div class="eyebrow">${place?esc(place.borough?t('Borough','Arrondissement'):data.boroughs[place.b]):t('City overview','Vue d’ensemble')}</div><h2>${place?esc(place.name):'Montréal'}</h2></div>
  ${place?`<button id="bookmark" class="soft" aria-pressed="${!!isSaved}">${icon('save',isSaved)}${isSaved?t('Saved','Enregistré'):t('Save','Enregistrer')}</button>`:`<span class="cityIcon">${icon('map')}</span>`}</div>
- <div class="areaLine"><select id="area" aria-label="${t('Select area','Choisir un secteur')}">${near?`<option value="-2">${t('Around this point','Autour du point')}</option>`:''}${areaOptions(place?.borough?place.b:-2)}</select>
+ <div class="areaLine"><select id="area" aria-label="${t('Select area','Choisir un secteur')}">${near?`<option value="-2">${t('Nearby','À proximité')}</option>`:''}${areaOptions(place?.borough?place.b:-2)}</select>
  ${near?`<select id="radius" aria-label="${t('Radius','Rayon')}">${[.25,.5,1,2,5].map(n=>`<option value="${n}" ${radius===n?'selected':''}>${n<1?n*1000+' m':n+' km'}</option>`).join('')}</select>`:''}</div>
- ${isSaved?`<button class="delta" id="delta" aria-pressed="${onlyNew}" ${!was||!fresh.size?'disabled':''}>${!was?t('Saved here. Come back to see changes.','Lieu enregistré. Revenez voir les nouveautés.'):onlyNew?t('See all activity','Toute l’activité'):num(fresh.size)+t(' new since your last visit',' nouveautés depuis votre visite')}</button>`:''}
+ ${weekPanel(groups,near,delta,isSaved&&was?fresh.size:0)}
  <div role="group" aria-labelledby="layerLabel">
   <div class="layerBar"><b id="layerLabel">${t('Map layers','Sur la carte')}</b>
    <button id="allLayers" aria-label="${t('All layers','Tout afficher')}">${t('All','Tout')}</button>
@@ -183,6 +313,19 @@ function dashboard(){
  <h3 id="resultTitle"></h3><div id="resultHint" class="muted"></div>
  <div id="list"></div>`;
  if(place)$('bookmark').onclick=savePlace;
+ $('eventList').onclick=e=>{
+  const b=e.target.closest('button');if(!b||b.getAttribute('aria-disabled')==='true')return;
+  const day=nowDay();
+  eventPage+=b.id==='nextEvents'?1:-1;
+  $('eventList').innerHTML=eventList(weeklyEvents(day,plusDays(day,6),near),day,near);
+  ($(b.id)||$('weekToggle')).focus({preventScroll:true});
+  say($('eventList').querySelector('p').textContent);eventCode('event_browse');
+ };
+ $('weekToggle').onclick=()=>{
+  weekOpen=!weekOpen;$('weekBody').hidden=!weekOpen;$('weekToggle').setAttribute('aria-expanded',weekOpen);
+  try{sessionStorage.setItem(weekKey,weekOpen?'open':'closed')}catch{}
+  if(weekOpen)eventCode('week_open');
+ };
  if(isSaved)$('delta').onclick=()=>{onlyNew=!onlyNew;limit=15;clearTip();dashboard();$('delta').focus({preventScroll:true});eventCode('see_all')};
  $('area').onchange=e=>{const b=+e.target.value;choose(b<0?null:borough(b));eventCode('select_area')};
  if(near)$('radius').onchange=e=>{radius=+e.target.value;choose(place);eventCode('radius_change')};
@@ -463,23 +606,66 @@ function paintHistory(){
  atlas.draw();
 }
 function sources(){
- const src=[['permis-construction',cats[0]],['info-travaux',cats[1]],['avis-alertes',cats[2]],['geobase',t('Streets','Voirie')],['limites-administratives-agglomeration',t('Boroughs','Arrondissements')],['limites-terrestres',t('Shorelines','Rives')],['grands-parcs-parcs-d-arrondissements-et-espaces-publics',t('Parks','Parcs')]];
+ const src=[['permis-construction',cats[0]],['info-travaux',cats[1]],['avis-alertes',cats[2]],['info-collectes',t('Waste pickup','Collectes')],['evenements-publics',t('Events','Événements')],['geobase',t('Streets','Voirie')],['limites-administratives-agglomeration',t('Boroughs','Arrondissements')],['limites-terrestres',t('Shorelines','Rives')],['grands-parcs-parcs-d-arrondissements-et-espaces-publics',t('Parks','Parcs')]];
  $('credits').innerHTML=`<p>${t('Adapted from','Données adaptées de')} Ville de Montréal · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></p>`+src.map(([u,name])=>`<a href="https://donnees.montreal.ca/dataset/${u}">${name}</a>`).join(' · ');
- $('fresh').innerHTML=cats.map((v,i)=>v+' · '+date(new Date(data.updated[['permits','roads','alerts'][i]]).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),true)).join('<br>')+`<p>${t('Checked daily. Permits update weekly. Notices use official French titles. Address estimates use street ranges.','Vérification quotidienne. Permis mis à jour chaque semaine. Titres officiels des avis en français. Adresses estimées à partir des numéros de rue.')}</p>`;
+ const stamps=[data.updated.permits,data.updated.roads,data.updated.alerts,data.collections.updated,data.events.updated];
+ $('fresh').innerHTML=stamps.map((s,i)=>src[i][1]+' · '+date(new Date(s).toLocaleDateString('en-CA',{timeZone:'America/Toronto'}),true)).join('<br>')+`<p>${t('Checked daily. The City publishes events daily, permits weekly and collection zones monthly. Notices and events use official French titles. Addresses are estimated from street ranges.','Vérification quotidienne. La Ville publie les événements chaque jour, les permis chaque semaine et les secteurs de collecte chaque mois. Les titres des avis et des événements sont ceux de la Ville. Les adresses sont estimées à partir des numéros de rue.')}</p>`;
 }
 $('info').onclick=()=>{$('about').showModal();eventCode('sources_open')};
 $('closeInfo').onclick=()=>$('about').close();
 $('clear').onclick=()=>{if(!confirm(t('Remove all saved places and game results from this browser?','Effacer vos lieux et vos scores dans ce navigateur ?')))return;
- try{Object.keys(localStorage).filter(k=>k.startsWith(prefix)).forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('pulseSwitch');sessionStorage.removeItem(layerKey);pulseQuiz.clear();location.reload()}catch{$('clear').textContent=t('Storage unavailable','Stockage indisponible')}};
-document.addEventListener('click',e=>{if(e.target.closest('main a[href^="https://"]'))eventCode('official_source')});
+ try{Object.keys(localStorage).filter(k=>k.startsWith(prefix)).forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('pulseSwitch');sessionStorage.removeItem(layerKey);sessionStorage.removeItem(weekKey);pulseQuiz.clear();location.reload()}catch{$('clear').textContent=t('Storage unavailable','Stockage indisponible')}};
+document.addEventListener('click',e=>{
+ const link=e.target.closest('main a[href^="https://"]');
+ if(link)eventCode(link.matches('.eventLink')?'event_open':link.id==='collectionSource'?'collection_source':'official_source');
+});
+function installData(d,h){
+ data=d;years=h.years;
+ [data.permits,data.roads,data.alerts].forEach((g,k)=>g.forEach(r=>{r.k=k;r.p=r.lat&&r.lon?pt(r.lat,r.lon):null}));
+ sources();
+}
+function stamp(day){
+ const late=day>plusDays(data.asOf,2);
+ $('stamp').classList.toggle('late',late);
+ $('message').textContent=late?t('Update overdue. Check city sources for current conditions.','Mise à jour en retard. Vérifiez les conditions auprès de la Ville.'):'';
+ $('stamp').textContent=t('City data checked ','Données vérifiées le ')+date(data.asOf,true);
+}
+// Keep a long-lived dashboard current without interrupting a search, game
+// or time comparison. Refresh dated listings even before the morning build.
+let shownDay=today,lastCheck=0,checking=false;
+function busy(){return document.hidden||tab!==0||!tip.hidden||$('about').open||!$('results')?.hidden}
+async function refreshDay(){
+ const day=nowDay();
+ if(checking||busy())return;
+ const redraw=()=>{
+  const top=side.scrollTop,focus=side.contains(document.activeElement)?document.activeElement:null;
+  const selector=focus?.matches('[data-k]')?'[data-k="'+focus.dataset.k+'"]':null;
+  dashboard();stamp(day);shownDay=day;
+  if(focus)($(focus.id)||(selector&&side.querySelector(selector))||$('weekToggle')).focus({preventScroll:true});
+  side.scrollTop=top;
+ };
+ if(day!==shownDay){eventPage=0;redraw()}
+ if(day<=data.asOf||Date.now()-lastCheck<1800000)return;
+ checking=true;
+ try{
+  const v=Math.floor(Date.now()/900000);
+  const d=await loadData('now',v);
+  const h=d.latest===data.latest?{years,latest:data.latest}:await loadData('history',v);
+  if(busy())return;
+  lastCheck=Date.now();
+  if(d.asOf>data.asOf&&d.asOf<=day&&d.latest===h.latest&&d.events&&d.collections&&
+     d.boroughs.every((name,i)=>name===data.boroughs[i])){
+   installData(d,h);redraw();
+  }
+ }catch{lastCheck=Date.now();stamp(day)}
+ finally{checking=false}
+}
 async function init(){
  try{
- const [d,h,city,streets]=await Promise.all(['now','history','city','streets'].map(loadData));
- if(d.latest!==h.latest||!streets.segments.length||d.boroughs.some((n,i)=>n!==city.boroughs[i][0]))throw Error('inconsistent');
- data=d;years=h.years;yearIdx=years.length-1;compare=Math.max(0,yearIdx-10);
- [data.permits,data.roads,data.alerts].forEach((g,k)=>g.forEach(r=>{r.k=k;r.p=r.lat&&r.lon?pt(r.lat,r.lon):null}));
+ const [d,h,city,streets]=await snapshots();
+ installData(d,h);yearIdx=years.length-1;compare=Math.max(0,yearIdx-10);
  if(state){
-  ({place,radius,limit,area,series,onlyNew}=state);restoreLayers(state.layers);yearIdx=state.yearIdx??yearIdx;compare=state.compare??compare;
+  ({place,radius,limit,area,series,onlyNew}=state);eventPage=state.eventPage||0;restoreLayers(state.layers);yearIdx=state.yearIdx??yearIdx;compare=state.compare??compare;
  }else if(saved.length)place=saved[0];
  $('tabs').innerHTML=names.map((n,i)=>`<button data-tab="${i}">${icon(['map','time','game'][i])}${n}</button>`).join('');
  $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b||tab===+b.dataset.tab)return;
@@ -488,15 +674,17 @@ async function init(){
  };
  $('controls').innerHTML=[['plus','+',t('Zoom in','Zoom avant')],['minus','−',t('Zoom out','Zoom arrière')],['reset',icon('reset'),t('Recenter map','Recentrer la carte')]].map(([id,body,name])=>`<button id="${id}" title="${name}" aria-label="${name}">${body}</button>`).join('');
  $('controls').onclick=e=>{const id=e.target.closest('button')?.id;if(!id)return;clearTip();if(id==='reset'){frame()}else atlas.zoom(id==='plus'?.6:1.66);if(tab!==2)eventCode(id==='reset'?'map_reset':'map_zoom')};
- const age=(Date.parse(today)-Date.parse(data.asOf))/86400000;
- $('stamp').classList.toggle('late',age>2);$('message').textContent=age>2?t('Update overdue. Check city sources for current conditions.','Mise à jour en retard. Vérifiez les conditions auprès de la Ville.'):'';
- $('stamp').textContent=t('City data checked ','Données vérifiées le ')+date(data.asOf,true);
+ stamp(today);
  document.querySelector('.atlas').hidden=false;
- atlas=new Atlas(city,streets,$('map'),pick);sources();startView(state?.tab||0,!!state);
+ atlas=new Atlas(city,streets,$('map'),pick);startView(state?.tab||0,!!state);
  if(state?.center)atlas.focus(state.center,state.span);
  if(state?.q&&$('query'))$('query').value=state.q;
+ if(state?.scroll)side.scrollTop=state.scroll;
  if(state?.sel&&rows){const r=rows.find(a=>a.id===state.sel);if(r)detail(r,true)}
  document.fonts.ready.then(()=>atlas.draw());
+ lastCheck=Date.now();
+ document.addEventListener('visibilitychange',refreshDay);
+ setInterval(refreshDay,60000);
  }catch(error){
   console.error(error);pause();document.querySelector('.atlas').hidden=true;
   $('message').innerHTML=t('Couldn’t load a consistent city update. Check your connection. ','Impossible de charger les données. Vérifiez votre connexion. ')+`<button id="retry" class="primary">${t('Retry','Réessayer')}</button>`;

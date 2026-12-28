@@ -69,6 +69,37 @@ button.primary:hover:not(:disabled){background:#103688}
 .delta{width:100%;font-size:.92rem;margin-bottom:8px}
 .delta:disabled{opacity:1;color:var(--mute)}
 .areaLine{margin:16px 0 8px}
+#week{margin:12px 0 5px;border-radius:15px}
+#weekToggle{display:grid;grid-template-columns:auto minmax(0,1fr) auto;text-align:left;width:100%;gap:11px;padding:11px 12px;background:var(--pale);color:var(--ink);border:1px solid color-mix(in srgb,var(--blue) 32%,var(--panel))}
+#weekToggle:hover,#weekToggle[aria-expanded=true]{border-color:var(--blue)}
+#weekToggle svg{color:var(--blue);transform:rotate(90deg)}
+#weekToggle[aria-expanded=true] svg{transform:rotate(-90deg)}
+#weekToggle small,.eventLink small{display:block;font-size:.875rem;line-height:1.4;font-weight:550;margin-top:3px;color:var(--mute)}
+#weekToggle .dayIcon{display:flex;flex-direction:column;align-items:stretch;border-radius:9px;overflow:hidden;background:var(--panel);width:41px;color:var(--blue);text-align:center;font:680 1.23rem/1.28 var(--aj-display);box-shadow:0 1px 3px #0b183326}
+.dayIcon span{font:790 .69rem/1.6 var(--aj-text);text-transform:uppercase;background:#ffc068;color:#0b1833}
+#weekBody{font-size:.94rem;padding:0 2px 10px;line-height:1.42;border-bottom:1px solid var(--line);overflow-wrap:anywhere}
+#weekBody .delta{margin:8px 0 0}
+.localWork{display:flex;align-items:center;gap:10px;padding:12px 0;border-bottom:1px solid var(--line)}
+.localWork svg{color:var(--blue)}
+.aj-app #weekBody section h3{display:flex;align-items:center;gap:8px;font-size:1.19rem;margin:14px 0 6px}
+#weekBody h3 svg{color:var(--blue)}
+#weekBody p{margin:5px 0;color:var(--mute);font-size:.89rem}
+#weekBody a{display:block;padding:7px 0;color:var(--blue);font-weight:680;text-underline-offset:3px}
+#pickups{border-bottom:1px solid var(--line);padding-bottom:5px}
+.pickup{display:grid;grid-template-columns:minmax(min-content,1fr) minmax(0,1.45fr);overflow-wrap:normal;gap:12px;align-items:baseline;padding:4px 0}
+.pickup b{text-align:right}
+.eventNav{display:flex;align-items:center;gap:5px}
+#weekBody .eventNav p{margin-right:auto}
+.eventNav button{min-width:44px;padding:8px}
+#prevEvents svg{transform:rotate(180deg)}
+.eventNav button[aria-disabled=true]{color:var(--mute);background:none;cursor:default}
+.eventNav button[aria-disabled=false]:hover{outline:1px solid var(--blue)}
+#weekBody .eventLink{display:flex;gap:8px;justify-content:space-between;padding:11px 0;border-bottom:1px solid var(--line);text-decoration:none}
+.eventLink b{text-decoration:underline;text-underline-offset:3px}
+#weekBody a:hover{background:var(--pale)}
+#weekBody #eventList+p{margin-top:10px}
+@media(max-width:360px){#week .pickup{display:grid;grid-template-columns:1fr;gap:1px;padding:6px 0}#week .pickup b{text-align:left}}
+@media(max-width:420px){#weekToggle{font-size:.96rem;gap:8px;padding:9px}#weekToggle small{font-size:.84rem}.pickup{font-size:.88rem;gap:6px}}
 .aj-app #side select{border:1px solid var(--line);background-color:var(--panel);min-width:0;width:100%;min-height:44px;font-size:1rem;font-weight:620;padding:8px 12px;text-overflow:ellipsis}
 .aj-app #side :is(#radius,#compare){width:auto;flex:none}
 .filters,.types{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}

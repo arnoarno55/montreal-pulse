@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.0.0 · 2026-12-27
+
+- Added a compact bilingual weekly summary with usual waste collection days, nearby free events, local street impacts and changes since the previous visit.
+- Added collection-zone and free-event validation to the daily update. Flagged uncertain addresses and conflicting pickup days, and linked to City schedules.
+- Added event browsing, midnight rollover, dashboard refresh and recovery from mismatched snapshot versions. Kept personal matching in the browser.
+- Updated French footer destinations, both pages’ search metadata and deployment retry checks.
+
 ## 1.1.0 · 2026-12-27
 
 - Gave all three modes visible button backgrounds, borders and keyboard focus in both languages.
