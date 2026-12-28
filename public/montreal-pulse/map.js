@@ -146,22 +146,32 @@ class Atlas {
    }
    for(let [name,x,y,a] of labels)label(name,x,y,11,D?'#c2d5e6':'#48566a',a);
   }
-  }const groups=new Map(),cell=u>.4?38:Math.min(122,Math.max(70,w/6));
-  for(let row of v.rows||[]){
-   const [x,y]=this.xy(row.p);if(x<14||x>w-14||y<14||y>h-14)continue;
-   const key=Math.floor(x/cell)+','+Math.floor(y/cell);
-   if(!groups.has(key))groups.set(key,[]);
-   groups.get(key).push(row);
   }
-  for(const rows of groups.values()){
-   let x=0,y=0;
-   for(let row of rows){const a=this.xy(row.p);x+=a[0];y+=a[1]}
-   x/=rows.length;y/=rows.length;
-   const r=rows.length>99?20:rows.length>9?17:14;
-   const color=['#1645b5','#bf4818','#7140ab'][rows[0].k];
+  const cell=u>.4?48:Math.min(122,Math.max(78,w/6));
+  const clusters=v.rows?.length?this.clusters(v,cell):[];
+  const colors=['#1645b5','#ae4012','#7042a0'];
+  for(const {rows,x,y,center} of clusters){
+   const kinds=new Set(rows.map(row=>row.k));
+   const mixed=kinds.size>1,r=(rows.length>99?20:rows.length>9?17:14)+(mixed?3:0);
+   const [cx,cy]=this.xy(center);
+   if(Math.hypot(x-cx,y-cy)>r+3){
+    g.beginPath();g.moveTo(cx,cy);g.lineTo(x,y);
+    g.lineWidth=1.5;g.strokeStyle=D?'#d8e7ff':'#46556e';g.stroke();
+   }
+   const color=mixed?'#0b1833':colors[rows[0].k];
    g.shadowBlur=5;g.shadowOffsetY=2;g.shadowColor='#122c5544';dot(x,y,r,color,'#fff',2.5);g.shadowBlur=g.shadowOffsetY=0;
+   // The ring identifies which layers are present. The number is their combined count.
+   if(mixed){
+    const arc=2*Math.PI/kinds.size;
+    let start=-Math.PI/2;
+    for(const k of [...kinds].sort()){
+     g.beginPath();g.arc(x,y,r-3,start+.035,start+arc-.035);
+     g.strokeStyle=['#659fff','#ff9c55','#d19aff'][k];g.lineWidth=4;g.stroke();
+     start+=arc;
+    }
+   }
    g.fillStyle='#fff';g.font='800 13px "AJ DM Sans",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(rows.length,x,y);
-   this.hits.push({x,y,r,rows});used.push([x,y,r]);
+   this.hits.push({x,y,r,rows,center});used.push([x,y,r]);
   }
   placeLabels.call(this);
   if(v.mark&&v.answer){g.beginPath();g.moveTo(...this.xy(v.mark));g.lineTo(...this.xy(v.answer));g.strokeStyle='#0b1833';g.setLineDash([5,4]);g.lineWidth=3;g.stroke();g.setLineDash([])}
@@ -171,5 +181,45 @@ class Atlas {
   const scale=[25,50,100,200,500,1000,2000,5000,10000].filter(n=>n*u<85).pop()||10;
   g.fillStyle=D?'#0B1833ee':'#ffffffed';g.fillRect(8,h-28,Math.max(45,scale*u)+12,22);
   g.fillStyle=D?'white':'#0b1833';g.fillRect(14,h-10,scale*u,2);g.font='bold 11px Arial';g.textAlign='left';g.fillText(scale>=1000?scale/1000+' km':scale+' m',14,h-17);
+ }
+ // Give the controls and selected address room. A tap still zooms to the
+ // coordinates of the records, even when the count has been moved aside.
+ clusters(view,cell){
+  const {w,h}=this,origin=this.c.getBoundingClientRect();
+  const boxes=[...this.c.parentElement.querySelectorAll('.box,#controls,#note')].map(el=>{
+   const b=el.getBoundingClientRect();
+   return [b.left-origin.left,b.top-origin.top,b.right-origin.left,b.bottom-origin.top];
+  });
+  boxes.push([0,h-29,100,h]);
+  const pins=[view.place,view.mark].filter(Boolean).map(p=>this.xy(p));
+  const groups=new Map(),placed=[];
+  const visible=(x,y,r)=>x>=r&&x<=w-r&&y>=r&&y<=h-r&&
+   boxes.every(([l,t,right,b])=>x<l-r||x>right+r||y<t-r||y>b+r);
+  for(const row of view.rows){
+   const [x,y]=this.xy(row.p);
+   if(!visible(x,y,0))continue;
+   const key=Math.floor(x/cell)+','+Math.floor(y/cell);
+   if(!groups.has(key))groups.set(key,[]);
+   groups.get(key).push(row);
+  }
+  const average=rows=>[0,1].map(i=>rows.reduce((sum,row)=>sum+row.p[i],0)/rows.length);
+  for(const rows of groups.values()){
+   const center=average(rows),[cx,cy]=this.xy(center);
+   const close=placed.find(p=>Math.hypot(cx-p.x,cy-p.y)<48);
+   if(close){close.rows.push(...rows);close.center=average(close.rows);continue}
+   let found=false;
+   search:for(let d=0;d<=60;d+=6)for(let i=0;i<(d?16:1);i++){
+    const a=i*Math.PI/8,x=cx+Math.cos(a)*d,y=cy+Math.sin(a)*d;
+    if(!visible(x,y,27)||pins.some(([px,py])=>Math.hypot(x-px,y-py)<39)||
+       placed.some(p=>Math.hypot(x-p.x,y-p.y)<51))continue;
+    placed.push({x,y,rows,center});found=true;break search;
+   }
+   if(!found&&placed.length){
+    const distance=p=>Math.hypot(cx-p.x,cy-p.y);
+    const nearest=placed.reduce((a,b)=>distance(a)<distance(b)?a:b);
+    nearest.rows.push(...rows);nearest.center=average(nearest.rows);
+   }
+  }
+  return placed;
  }
 }

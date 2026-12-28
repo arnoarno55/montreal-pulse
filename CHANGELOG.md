@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.0 · 2026-12-27
+
+- Gave all three modes visible button backgrounds, borders and keyboard focus in both languages.
+- Added independent map layers with All and None shortcuts. The current tab remembers the selection across language changes and reloads.
+- Combined results across categories, marked mixed map clusters and kept counts clear of map controls and the selected location.
+
 ## 1.0.1 · 2026-12-27
 
 - Linked the French header and footer to the new French homepage and its tools and profile sections. Added a regression check for both languages.

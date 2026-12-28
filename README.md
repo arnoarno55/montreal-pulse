@@ -2,6 +2,12 @@
 
 Explore streets, permit activity and a daily location challenge in [English](https://arnaudjoakim.com/montreal-pulse/) or [French](https://arnaudjoakim.com/fr/montreal-pulse/). Type **4000 Saint-Denis**, choose the street, then select permits, roadwork or notices. Use the bookmark to compare new entries on a future visit. Address interpolation is approximate. Places, history and game results stay on the device.
 
+## Map layers
+
+Start in My Montréal with Roadwork selected. Use the check marks to combine Permits, Roadwork and Notices, or use All and None. None clears the results and leaves the street map, search location and radius available. The selection stays in this browser tab through reloads, mode changes and language switches. Clear saved data also resets the layer choice.
+
+The result list alternates selected categories, keeping distance order for nearby permits and street impacts. Notices apply across the borough. Unlocated notices appear only in the list. A multicolour ring identifies the categories in a mixed cluster. The number counts mapped records in that cluster. The category totals cover the selected area, even if you pan away.
+
 ## Data
 
 [Ville de Montréal open data](https://donnees.montreal.ca/), adapted under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). See the resource IDs in tools/data.py and tools/geo.py. The city does not endorse this project.
@@ -31,6 +37,10 @@ Only the ten paths in files.json are deployable from main. Push publishes the re
 
 A failed input check leaves production untouched. If verification fails after publishing, compare both canonical pages and each public file to the validated release before retrying. Check the latest main and deployment state on any 409. Do not override divergent work. For a regression, revert just the affected commits on a new branch, refresh the baseline if stale, run the checks and merge after review. Confirm both languages, assets, data dates, search and game. The first pre-release state has no app files. For first-release removal, pause both workflows and restore only those paths to their previous state using the private hosting snapshot and reconcile the homepage and sitemap. Keep backups outside the web root. Use the last green and HTTPS-verified release as the recovery point.
 
+The last verified release before the layer update was 8ceb5db. For a UI rollback, restore only the five affected HTML, CSS and JavaScript files from that revision on a review branch. Keep current, validated data and subsequent unrelated changes. Test every combination of the three controls in both languages. Confirm the list and map agree, the map does not reset on toggle, and visiting Time Machine and returning preserves the selection. After rollback to the earlier interface, verify its single-category behaviour instead.
+
 ## Measurement
+
+Each explicit layer change sends one filter_change when eligible, including the All and None shortcuts. Actions that leave the selection unchanged, restored choices and map redraws add no filter event. Selection values stay on the device.
 
 On the production domain the shared analytics preference and Global Privacy Control govern collection. One eligible view per navigation. A fresh homepage handoff produces one app_select / card_click. app_action uses montreal-pulse and fixed codes from the inline allowlist. Search success or empty result, save or remove success, category or radius change, mapped group zoom, record open, history controls, language change and data failures are distinct outcomes. Footer links use portfolio_action. Exclude location values, typed text, game interactions, scores, privacy settings, focus, repeated draws and timers. A queued action does not confirm receipt in reporting.

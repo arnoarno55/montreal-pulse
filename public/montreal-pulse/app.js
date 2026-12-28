@@ -27,11 +27,17 @@ const labels={CO:t('Construction','Construction'),DE:t('Demolition','Démolition
 home:t('Residential','Logement'),commerce:t('Commercial','Commerce'),industry:t('Industrial','Industrie'),public:t('Public building','Bâtiment public'),other:t('Other','Autre'),
 work:t('Construction work','Travaux de construction'),move:t('Moving','Déménagement'),water:t('Water and sewer','Eau et assainissement'),upkeep:t('Maintenance','Entretien'),street:t('Road repairs','Réfection'),utility:t('Utilities','Réseaux'),sidewalk:t('Sidewalk','Trottoir'),
 traffic:t('Traffic','Circulation'),waste:t('Waste collection','Collectes'),parks:t('Parks and recreation','Parcs et loisirs'),meeting:t('Public meeting','Réunion publique'),urgent:t('Urgent notice','Avis urgent'),parking:t('Parking','Stationnement'),snow:t('Snow removal','Déneigement'),sports:t('Sports','Sports')};
-let atlas,data,years,tab=0,place=null,radius=1,cat=1,limit=15,yearIdx,area=-1,series=-1,compare=0,timer,selection,rows,onlyNew=false;
+let atlas,data,years,tab=0,place=null,radius=1,limit=15,yearIdx,area=-1,series=-1,compare=0,timer,selection,rows,onlyNew=false;
+let layers=[false,true,false];
+const layerKey=prefix+'layers';
+function restoreLayers(values){
+ if(Array.isArray(values)&&values.length===cats.length&&values.every(v=>typeof v==='boolean'))layers=values;
+}
 const saved=read('places',[]),seen=read('seen',{}),baseline={...seen};
 let state=null;
 try{
  state=JSON.parse(sessionStorage.getItem('pulseSwitch'));sessionStorage.removeItem('pulseSwitch');
+ restoreLayers(JSON.parse(sessionStorage.getItem(layerKey)));
  if(state&&(Date.now()-state.at>60000||state.fr===fr))state=null;
  if(!state&&!fr&&location.hash!=='#en'&&(location.hash==='#fr'||(!location.hash&&localStorage.getItem('aj.language.v1')==='fr'&&!document.referrer)))location.replace('/fr/montreal-pulse/');
  localStorage.setItem('aj.language.v1',fr?'fr':'en');
@@ -39,7 +45,7 @@ try{
 $('language').onclick=e=>{
  const a=e.target.closest('a');if(!a)return;
  if(a.lang===t('en','fr')){e.preventDefault();return}
- try{sessionStorage.setItem('pulseSwitch',JSON.stringify({at:Date.now(),game:pulseQuiz.state(),fr,tab,place,radius,cat,limit,yearIdx,area,series,compare,onlyNew,q:$('query')?.value,center:atlas?.center,span:atlas?.span,sel:selection?.id}))}catch{}
+ try{sessionStorage.setItem('pulseSwitch',JSON.stringify({at:Date.now(),game:pulseQuiz.state(),fr,tab,place,radius,layers,limit,yearIdx,area,series,compare,onlyNew,q:$('query')?.value,center:atlas?.center,span:atlas?.span,sel:selection?.id}))}catch{}
  eventCode('language_change');
 };
 async function loadData(key){
@@ -81,8 +87,8 @@ function pick(p,h){
  }
  if(h){
   if(h.rows.length===1){detail(h.rows[0]);return}
-  if(atlas.span>650){atlas.focus(p,Math.max(450,atlas.span*.37));eventCode('map_zoom')}
-  else {showTip(h.rows.map((r,i)=>`<button data-cl="${i}">${titleOf(r)} · ${date(r.date||r.start)}</button>`).join(''));tip.querySelectorAll('[data-cl]').forEach((b,i)=>b.onclick=()=>detail(h.rows[i]))}
+  if(atlas.span>650){atlas.focus(h.center,Math.max(450,atlas.span*.37));eventCode('map_zoom')}
+  else {showTip(h.rows.map((r,i)=>`<button data-cl="${i}">${cats[r.k]} · ${titleOf(r)} · ${date(r.date||r.start)}</button>`).join(''));tip.querySelectorAll('[data-cl]').forEach((b,i)=>b.onclick=()=>detail(h.rows[i]))}
  }else{
   let dist=Infinity,b,name;
   for(let r of atlas.s.segments){
@@ -160,36 +166,78 @@ function dashboard(){
  }
  if(!was)onlyNew=false;
  const display=groups.map(arr=>onlyNew?arr.filter(r=>fresh.has(r.id)):arr);
- rows=display[cat].slice();
- if(near&&cat!==2)rows.sort((a,b)=>km(a.p,place.p)-km(b.p,place.p));
+ if(near)for(const group of display.slice(0,2))group.sort((a,b)=>km(a.p,place.p)-km(b.p,place.p));
  const isSaved=place&&saved.some(s=>placeKey(s)===placeKey(place));
- const headings=[t('Permits issued','Permis délivrés'),t('Street impacts','Entraves prévues'),t('City notices','Avis municipaux')];
- const captions=[t('90 days to ','90 jours au ')+date(data.latest,true),t('Scheduled and upcoming','En cours ou à venir'),t('Published in the last 14 days · check status','Parus ces 14 derniers jours · à vérifier')];
  side.innerHTML=`<div class="topline"><div><div class="eyebrow">${place?esc(place.borough?t('Borough','Arrondissement'):data.boroughs[place.b]):t('City overview','Vue d’ensemble')}</div><h2>${place?esc(place.name):'Montréal'}</h2></div>
  ${place?`<button id="bookmark" class="soft" aria-pressed="${!!isSaved}">${icon('save',isSaved)}${isSaved?t('Saved','Enregistré'):t('Save','Enregistrer')}</button>`:`<span class="cityIcon">${icon('map')}</span>`}</div>
  <div class="areaLine"><select id="area" aria-label="${t('Select area','Choisir un secteur')}">${near?`<option value="-2">${t('Around this point','Autour du point')}</option>`:''}${areaOptions(place?.borough?place.b:-2)}</select>
  ${near?`<select id="radius" aria-label="${t('Radius','Rayon')}">${[.25,.5,1,2,5].map(n=>`<option value="${n}" ${radius===n?'selected':''}>${n<1?n*1000+' m':n+' km'}</option>`).join('')}</select>`:''}</div>
  ${isSaved?`<button class="delta" id="delta" aria-pressed="${onlyNew}" ${!was||!fresh.size?'disabled':''}>${!was?t('Saved here. Come back to see changes.','Lieu enregistré. Revenez voir les nouveautés.'):onlyNew?t('See all activity','Toute l’activité'):num(fresh.size)+t(' new since your last visit',' nouveautés depuis votre visite')}</button>`:''}
- <div class="filters">${cats.map((n,i)=>`<button data-k="${i}" aria-pressed="${i===cat}">${icon(glyph[i])}<strong>${num(display[i].length)}</strong><span>${n}</span></button>`).join('')}</div>
- <h3>${headings[cat]}</h3><div class="muted">${captions[cat]}${near&&cat===2?t(' · borough-wide',' · arrondissement'):''}</div>
+ <div role="group" aria-labelledby="layerLabel">
+  <div class="layerBar"><b id="layerLabel">${t('Map layers','Sur la carte')}</b>
+   <button id="allLayers" aria-label="${t('All layers','Tout afficher')}">${t('All','Tout')}</button>
+   <button id="noLayers" aria-label="${t('None — hide all layers','Rien — masquer toutes les catégories')}">${t('None','Rien')}</button>
+  </div>
+  <div class="filters">${cats.map((n,i)=>`<button data-k="${i}" aria-controls="map list"><span class="layerIcons" aria-hidden="true">${icon(glyph[i])}<i></i></span><strong>${num(display[i].length)}</strong><span>${n}</span></button>`).join('')}</div>
+ </div>
+ <h3 id="resultTitle"></h3><div id="resultHint" class="muted"></div>
  <div id="list"></div>`;
  if(place)$('bookmark').onclick=savePlace;
- if(isSaved)$('delta').onclick=()=>{onlyNew=!onlyNew;dashboard();eventCode('see_all')};
+ if(isSaved)$('delta').onclick=()=>{onlyNew=!onlyNew;limit=15;clearTip();dashboard();$('delta').focus({preventScroll:true});eventCode('see_all')};
  $('area').onchange=e=>{const b=+e.target.value;choose(b<0?null:borough(b));eventCode('select_area')};
  if(near)$('radius').onchange=e=>{radius=+e.target.value;choose(place);eventCode('radius_change')};
- side.querySelectorAll('[data-k]').forEach((el,k)=>el.onclick=()=>{
-  if(cat===k)return;cat=k;limit=15;clearTip();dashboard();frame();side.querySelector('[data-k="'+cat+'"]').focus({preventScroll:true});eventCode('filter_change');
- });
+ const buttons=side.querySelectorAll('.filters button');
+ function setLayers(next){
+  if(next.every((on,i)=>layers[i]===on))return;
+  layers=next;limit=15;clearTip();
+  try{sessionStorage.setItem(layerKey,JSON.stringify(layers))}catch{}
+  refreshLayers();
+  say(layers.some(Boolean)?`${num(rows.length)} ${t('results','résultats')} · ${cats.filter((_,i)=>layers[i]).join(', ')}`:$('resultTitle').textContent);
+  eventCode('filter_change');
+ }
+ buttons.forEach((btn,k)=>btn.onclick=()=>setLayers(layers.map((on,i)=>i===k?!on:on)));
+ $('allLayers').onclick=()=>setLayers(cats.map(()=>true));
+ $('noLayers').onclick=()=>setLayers(cats.map(()=>false));
+ function refreshLayers(){
+  buttons.forEach((btn,k)=>btn.setAttribute('aria-pressed',layers[k]));
+  $('allLayers').setAttribute('aria-disabled',layers.every(Boolean));
+  $('noLayers').setAttribute('aria-disabled',!layers.some(Boolean));
+  showLayers(display,near);
+ }
+ refreshLayers();
+}
+function showLayers(display,near){
+ const enabled=display.filter((_,k)=>layers[k]);
+ // Alternate categories so a large permit feed never buries notices or roadwork.
+ rows=[];
+ for(let i=0;enabled.some(group=>i<group.length);i++){
+  for(const group of enabled)if(group[i])rows.push(group[i]);
+ }
+ const single=enabled.length===1,cat=layers.indexOf(true);
+ const headings=[t('Permits issued','Permis délivrés'),t('Street impacts','Entraves prévues'),t('City notices','Avis municipaux')];
+ const captions=[t('90 days to ','90 jours au ')+date(data.latest,true),t('Scheduled and upcoming','En cours ou à venir'),t('Published in the last 14 days · check status','Parus ces 14 derniers jours · à vérifier')];
+ $('resultTitle').textContent=cat<0?t('Map only','Carte seule'):single?headings[cat]:t('Combined results','Résultats combinés')+' · '+num(rows.length);
+ const hints=single?[captions[cat]]:[];
+ if(near&&layers[2])hints.push(t('Notices cover the whole borough','Les avis concernent tout l’arrondissement'));
+ const unmapped=rows.filter(r=>!r.p).length;
+ if(unmapped)hints.push(num(unmapped)+t(' without a map pin',' sans repère sur la carte'));
+ $('resultHint').textContent=hints.join(' · ');
  renderList();
  atlas.view={rows:rows.filter(r=>r.p),b:place?.borough?place.b:-1,place:near?place.p:null,radius:near?radius:0};
- atlas.draw();$('note').textContent=t('Records per cluster','Résultats par groupe');
+ $('note').textContent=cat<0?'':t('Records per cluster','Résultats par groupe');atlas.draw();
 }
 function borough(b){const [name,x,y]=atlas.city.boroughs[b];return {name,b,p:[x,y],borough:true}}
 function areaOptions(b){return [t('All boroughs','Tous les arrondissements'),...data.boroughs].map((n,i)=>`<option value="${i-1}" ${i-1===b?'selected':''}>${esc(n)}</option>`).join('')}
 function renderList(){
+ const mixed=layers.filter(Boolean).length>1;
+ if(!layers.some(Boolean)){
+  $('list').innerHTML=`<p>${t('Choose one or more layers above to see activity.','Sélectionnez une ou plusieurs catégories ci-dessus pour afficher les résultats.')}</p>`;
+  return;
+ }
  $('list').innerHTML=rows.slice(0,limit).map((r,i)=>{
  const info=r.k===0?labels[r.type]:r.k===1?labels[r.reason]:t('Notice','Avis');
- return `<button data-row="${i}" data-k="${r.k}" class="row"><span class="rowIcon">${icon(glyph[r.k])}</span><span class="copy"><b ${r.k===2?'lang="fr"':''}>${r.k===2?esc(r.title):titleOf(r)}</b><small>${info} · ${date(r.date||r.start)}${r.k===1?' – '+date(r.end):''}${place&&!place.borough&&r.p&&cat!==2?' · '+num(+km(r.p,place.p).toFixed(1))+' km':''}</small></span>${icon('arrow')}</button>`;
+ const kind=mixed&&r.k!==2?cats[r.k]+' · ':'';
+ return `<button data-row="${i}" data-k="${r.k}" class="row"><span class="rowIcon">${icon(glyph[r.k])}</span><span class="copy"><b ${r.k===2?'lang="fr"':''}>${r.k===2?esc(r.title):titleOf(r)}</b><small>${kind}${info} · ${date(r.date||r.start)}${r.k===1?' – '+date(r.end):''}${place&&!place.borough&&r.p&&r.k!==2?' · '+num(+km(r.p,place.p).toFixed(1))+' km':''}</small></span>${icon('arrow')}</button>`;
  }).join('')||`<p role="status">${t('No matching records. Try another category or a wider area.','Aucun résultat. Essayez une autre catégorie ou élargissez le secteur.')}</p>`;
  if(rows.length>limit)$('list').insertAdjacentHTML('beforeend',`<button class="soft" id="more">${t('Show more','Afficher la suite')}</button>`);
  $('list').onclick=e=>{
@@ -422,7 +470,7 @@ function sources(){
 $('info').onclick=()=>{$('about').showModal();eventCode('sources_open')};
 $('closeInfo').onclick=()=>$('about').close();
 $('clear').onclick=()=>{if(!confirm(t('Remove all saved places and game results from this browser?','Effacer vos lieux et vos scores dans ce navigateur ?')))return;
- try{Object.keys(localStorage).filter(k=>k.startsWith(prefix)).forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('pulseSwitch');pulseQuiz.clear();location.reload()}catch{$('clear').textContent=t('Storage unavailable','Stockage indisponible')}};
+ try{Object.keys(localStorage).filter(k=>k.startsWith(prefix)).forEach(k=>localStorage.removeItem(k));sessionStorage.removeItem('pulseSwitch');sessionStorage.removeItem(layerKey);pulseQuiz.clear();location.reload()}catch{$('clear').textContent=t('Storage unavailable','Stockage indisponible')}};
 document.addEventListener('click',e=>{if(e.target.closest('main a[href^="https://"]'))eventCode('official_source')});
 async function init(){
  try{
@@ -431,7 +479,7 @@ async function init(){
  data=d;years=h.years;yearIdx=years.length-1;compare=Math.max(0,yearIdx-10);
  [data.permits,data.roads,data.alerts].forEach((g,k)=>g.forEach(r=>{r.k=k;r.p=r.lat&&r.lon?pt(r.lat,r.lon):null}));
  if(state){
-  ({place,radius,cat,limit,area,series,onlyNew}=state);yearIdx=state.yearIdx??yearIdx;compare=state.compare??compare;
+  ({place,radius,limit,area,series,onlyNew}=state);restoreLayers(state.layers);yearIdx=state.yearIdx??yearIdx;compare=state.compare??compare;
  }else if(saved.length)place=saved[0];
  $('tabs').innerHTML=names.map((n,i)=>`<button data-tab="${i}">${icon(['map','time','game'][i])}${n}</button>`).join('');
  $('tabs').onclick=e=>{const b=e.target.closest('button');if(!b||tab===+b.dataset.tab)return;
