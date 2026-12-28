@@ -52,12 +52,16 @@ def encode_bundle(release):
 
 APP_FILES = ('pulse.css', 'map.js', 'app.js', 'share.jpg', 'city.json', 'streets.json',
              'history.json', 'now.json', 'fr/index.html', 'index.html')
+PAGES = run_path(str(HERE / 'tools' / 'pages.py'))
+ROUTES = {PAGES['filename'](mode, fr): mode
+          for mode in range(len(PAGES['SLUGS'])) for fr in (0, 1)}
+APP_FILES += tuple(name for name in ROUTES if name not in APP_FILES)
 DATA_FILES = APP_FILES[4:8]
 FRENCH = BASE + 'fr/montreal-pulse/'
 
 
 def remote_path(name):
-    return 'fr/montreal-pulse/index.html' if name == 'fr/index.html' else 'montreal-pulse/' + name
+    return ('fr/' if name.startswith('fr/') else '') + 'montreal-pulse/' + name.removeprefix('fr/')
 
 
 def public_url(name):
@@ -143,12 +147,15 @@ def preflight(release, sha):
 
 def validate_page(html, name):
     url = public_url(remote_path(name))
+    en, french = [BASE.rstrip('/') + PAGES['path'](ROUTES[name], fr) for fr in (0, 1)]
     lang = "fr-CA" if name.startswith("fr/") else "en-CA"
     required = [
         '<html lang="' + lang + '"', '<title>Montréal Pulse', '<meta name="description"',
         '<link rel="canonical" href="' + url + '"',
-        '<link rel="alternate" hreflang="fr-CA" href="' + FRENCH + '"',
-        '<link rel="alternate" hreflang="en-CA" href="' + TARGET + '"',
+        '<link rel="alternate" hreflang="fr-CA" href="' + french + '"',
+        '<link rel="alternate" hreflang="en-CA" href="' + en + '"',
+        '<link rel="alternate" hreflang="x-default" href="' + en + '"',
+        'data-mode="' + str(ROUTES[name]) + '"',
         'G-ED4JSV6HV7', 'id="aj-end"', 'id="language"', '<h1',
         '/brand/brand.css', '/brand/site.css', '/montreal-pulse/share.jpg',
         '/montreal-pulse/app.js', 'application/ld+json', '/montreal-pulse/map.js', '/montreal-pulse/pulse.css'
@@ -160,11 +167,11 @@ def validate_page(html, name):
         sys.exit('Check indexing and analytics on ' + name)
     for value in re.findall(r'\b(?:src|href)=["\']([^"\']+)["\']', html, re.I):
         ref = urlsplit(urljoin(url, value))
-        if ref.hostname == urlsplit(BASE).hostname and ref.path.startswith('/montreal-pulse/'):
-            path = ref.path[len('/montreal-pulse/'):]
+        if ref.hostname == urlsplit(BASE).hostname and ref.path.startswith(('/montreal-pulse/', '/fr/montreal-pulse/')):
+            path = ref.path.lstrip('/')
             if not path or path.endswith('/'):
                 path += 'index.html'
-            if path not in APP_FILES:
+            if path not in FILES:
                 sys.exit('Unlisted file ' + path)
     for attrs, script in re.findall(r'<script\b([^>]*)>(.*?)</script>', html, re.I | re.S):
         if script.strip() and 'json' not in attrs.lower():
@@ -177,8 +184,12 @@ def pack():
     if ROOT.is_symlink() or not ROOT.is_dir():
         sys.exit('Missing site directory')
     entries = list(ROOT.rglob('*'))
-    if any(p.is_symlink() for p in entries) or set(p.relative_to(ROOT).as_posix() for p in entries) != {*APP_FILES, 'fr'}:
+    directories = {Path(f).parent.as_posix() for f in APP_FILES if '/' in f}
+    if any(p.is_symlink() for p in entries) or set(p.relative_to(ROOT).as_posix() for p in entries) != {*APP_FILES, *directories}:
         sys.exit('Unexpected release contents')
+    for name, expected in PAGES['pages']():
+        if (ROOT / name).read_bytes() != expected.encode():
+            sys.exit('Rebuild localized pages with tools/pages.py before release: ' + name)
     release, snapshots = {}, {}
     for name in APP_FILES:
         p = ROOT / name

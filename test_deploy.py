@@ -4,6 +4,8 @@ from datetime import date, timedelta
 import gzip
 from importlib.util import module_from_spec, spec_from_file_location
 import json
+import re
+from tempfile import TemporaryDirectory
 from pathlib import Path
 import unittest
 from unittest.mock import patch
@@ -31,8 +33,60 @@ class ReleaseChecks(unittest.TestCase):
         self.assertEqual(deploy.public_url(deploy.remote_path('fr/index.html')), 'https://arnaudjoakim.com/fr/montreal-pulse/')
         self.assertEqual(deploy.public_url(deploy.remote_path('now.json')), deploy.TARGET + 'now.json')
 
+    def test_direct_feature_pages(self):
+        routes = (
+            ('', ''), ('time-machine/', 'voyage-dans-le-temps/'),
+            ('guess-montreal/', 'devinez-le-lieu/'), ('waste-collection/', 'collectes/'),
+            ('free-events/', 'sorties-gratuites/'),
+        )
+        paths = [(f'/montreal-pulse/{en}', f'/fr/montreal-pulse/{fr}') for en, fr in routes]
+        titles, descriptions, headings = set(), set(), set()
+        self.assertEqual(len(deploy.ROUTES), 10)
+        self.assertEqual(len(deploy.FILES), 18)
+        for mode, pair in enumerate(paths):
+            for fr, path in enumerate(pair):
+                url = deploy.BASE.rstrip('/') + path
+                file = path.replace('/montreal-pulse/', '/').lstrip('/') + 'index.html'
+                self.assertEqual(deploy.ROUTES[file], mode)
+                self.assertEqual(deploy.public_url(deploy.remote_path(file)), url)
+                html = (deploy.ROOT / file).read_text(encoding='utf-8')
+                self.assertEqual(html.count(f'<link rel="canonical" href="{url}">'), 1)
+                self.assertIn(f'<meta property="og:url" content="{url}">', html)
+                self.assertIn(f'data-mode="{mode}"', html)
+                self.assertIn('<section class="guide"><h2>', html)
+                for lang, target in zip(('en', 'fr'), pair):
+                    self.assertIn(f'<a href="{target}" lang="{lang}"', html)
+                    self.assertIn(f'hreflang="{lang}-CA" href="{deploy.BASE.rstrip("/")}{target}"', html)
+                for i, target in enumerate(paths):
+                    if i != mode or i < 3:
+                        self.assertIn(f'<a href="{target[fr]}" data-tab="{i}"', html)
+                data = json.loads(re.search(r'<script type="application/ld\+json">(.*?)</script>', html)[1])
+                self.assertEqual(data['url'], url)
+                self.assertEqual(data['inLanguage'], ('en-CA', 'fr-CA')[fr])
+                self.assertIn(f'<meta name="description" content="{data["description"]}">', html)
+                titles.add(re.search(r'<title>([^<]+)</title>', html)[1])
+                descriptions.add(data['description'])
+                headings.add(re.search(r'<h1>(.*?)</h1>', html)[1])
+        self.assertEqual([len(s) for s in (titles, descriptions, headings)], [10, 10, 10])
+
+    def test_stale_or_missing_route(self):
+        with TemporaryDirectory() as tmp, patch.object(deploy, 'ROOT', Path(tmp)):
+            for name in deploy.APP_FILES:
+                file = Path(tmp) / name
+                file.parent.mkdir(exist_ok=True, parents=True)
+                file.touch()
+            with self.assertRaisesRegex(SystemExit, 'Rebuild localized pages'):
+                deploy.pack()
+            (Path(tmp) / 'fr/collectes/index.html').unlink()
+            with self.assertRaisesRegex(SystemExit, 'Unexpected release contents'):
+                deploy.pack()
+            (Path(tmp) / 'unapproved.html').touch()
+            with self.assertRaisesRegex(SystemExit, 'Unexpected release contents'):
+                deploy.pack()
+
     def test_localized_home_links(self):
-        for file, home in [('index.html', '/'), ('fr/index.html', '/fr/')]:
+        for file in deploy.ROUTES:
+            home = '/fr/' if file.startswith('fr/') else '/'
             html = (deploy.ROOT / file).read_text(encoding='utf-8')
             self.assertIn(f'class="aj-sign" href="{home}"', html)
             for target, section in [('home', ''), ('tools', '#tools'), ('profile', '#profile')]:
@@ -113,11 +167,12 @@ class ReleaseChecks(unittest.TestCase):
             deploy.verify_live(release, 'test')
 
     def test_invalid_pages(self):
-        for name in ['index.html', 'fr/index.html']:
+        for name in deploy.ROUTES:
             html = (deploy.ROOT / name).read_text(encoding='utf-8')
             for match, replacement in (
                     ('aj-end', 'incorrect'), ('GTM-WFVJDPRF', 'GTM-WFVJDPRF GTM-WFVJDPRF'),
                     ('rel="canonical"', 'rel="incorrect"'), ('map.js', 'unknown.js'),
+                    ('<meta name="description"', '<meta name="missing"'),
                     ('</head>', '<meta name="robots" content="noindex"></head>')):
                 with self.subTest(match=match, name=name), self.assertRaises(SystemExit):
                     deploy.validate_page(html.replace(match, replacement), name)

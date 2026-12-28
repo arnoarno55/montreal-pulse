@@ -8,5 +8,13 @@
   "montreal-pulse/history.json",
   "montreal-pulse/now.json",
   "fr/montreal-pulse/index.html",
-  "montreal-pulse/index.html"
+  "montreal-pulse/index.html",
+  "montreal-pulse/time-machine/index.html",
+  "fr/montreal-pulse/voyage-dans-le-temps/index.html",
+  "montreal-pulse/guess-montreal/index.html",
+  "fr/montreal-pulse/devinez-le-lieu/index.html",
+  "montreal-pulse/waste-collection/index.html",
+  "fr/montreal-pulse/collectes/index.html",
+  "montreal-pulse/free-events/index.html",
+  "fr/montreal-pulse/sorties-gratuites/index.html"
 ]
