@@ -31,6 +31,13 @@ class ReleaseChecks(unittest.TestCase):
         self.assertEqual(deploy.public_url(deploy.remote_path('fr/index.html')), 'https://arnaudjoakim.com/fr/montreal-pulse/')
         self.assertEqual(deploy.public_url(deploy.remote_path('now.json')), deploy.TARGET + 'now.json')
 
+    def test_localized_home_links(self):
+        for file, home in [('index.html', '/'), ('fr/index.html', '/fr/')]:
+            html = (deploy.ROOT / file).read_text(encoding='utf-8')
+            self.assertIn(f'class="aj-sign" href="{home}"', html)
+            for target, section in [('home', ''), ('tools', '#tools'), ('profile', '#profile')]:
+                self.assertIn(f'href="{home}{section}" data-foot="{target}"', html)
+
     def test_map_index(self):
         streets = json.loads((deploy.ROOT / 'streets.json').read_bytes())
         city = json.loads((deploy.ROOT / 'city.json').read_bytes())

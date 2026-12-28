@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.0.1 · 2026-12-27
+
+- Linked the French header and footer to the new French homepage and its tools and profile sections. Added a regression check for both languages.
+
 ## 1.0.0 · 2026-12-27
 
 - Added bilingual local address search, saved places, change summaries, nearby street impacts, issued permits and City notices.
