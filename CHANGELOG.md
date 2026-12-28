@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.1.0 · 2026-12-28
+
+- Added direct English and French links for Time Machine, Guess Montréal, Waste pickup and Free events. Kept both original neighbourhood URLs.
+- Added a dedicated events map and drop-in filter, collection lookup, localized game sharing and tab-local progress across routes.
+- Added per-page search text, canonical links, language alternates and structured data, with generation and release tests for all ten pages. The daily update uses the same validated data across all routes.
+
 ## 2.0.0 · 2026-12-27
 
 - Added a compact bilingual weekly summary with usual waste collection days, nearby free events, local street impacts and changes since the previous visit.
