@@ -1,0 +1,21 @@
+name: Refresh Montréal Pulse
+on:
+  schedule:
+    - cron: '37 11 * * *'
+  workflow_dispatch:
+permissions:
+  actions: write
+jobs:
+  dispatch:
+    if: github.repository == 'arnoarno55/montreal-pulse' && github.repository_id == '1514472774' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      # The InMotion receiver accepts push and workflow_dispatch only.
+      # Success here means queued. Verify the separate Publish to InMotion run.
+      - name: Queue the main deployment workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --method POST repos/arnoarno55/montreal-pulse/actions/workflows/deploy.yml/dispatches -f ref=main
+          echo 'Queued. Check [Publish to InMotion](https://github.com/arnoarno55/montreal-pulse/actions/workflows/deploy.yml) for the refresh and live checks.' >> "$GITHUB_STEP_SUMMARY"
